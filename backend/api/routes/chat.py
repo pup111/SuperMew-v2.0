@@ -4,7 +4,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
-from backend.chat import chat_with_agent, chat_with_agent_stream
+from backend.chat.service import chat_with_agent, chat_with_agent_stream
 from backend.db.models import User
 from backend.infra.auth import get_current_user
 from backend.schemas import ChatRequest, ChatResponse
@@ -53,10 +53,10 @@ async def chat_stream_endpoint(request: ChatRequest, current_user: User = Depend
         except Exception as e:
             error_data = {"type": "error", "content": str(e)}
             yield f"data: {json.dumps(error_data)}\n\n"
-
-    return StreamingResponse(
+     ##每从生成器拿到一个 yield 的值，就立刻写入 HTTP 响应体并 flush 给客户端
+    return StreamingResponse(  
         event_generator(),
-        media_type="text/event-stream",
+        media_type="text/event-stream", ##告诉浏览器：这是 SSE！
         headers={
             "Cache-Control": "no-cache, no-store, must-revalidate",
             "Connection": "keep-alive",

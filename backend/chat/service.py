@@ -452,13 +452,17 @@ async def chat_with_agent_stream(
             "stage_elapsed_ms": 0,
         },
     }
+    ##① 立刻给前端推一条"我收到了"
     yield f"data: {json.dumps(initial_step)}\n\n"
-
+    
+    ##② 加载历史消息和元数据
     messages, metadata = storage.load_with_meta(user_id, session_id)
     persistent_note = metadata.get("persistent_note", "")
     is_first_message = len(messages) == 0
+    
+    # ③ 检查：上一轮有没有未完成的 HITL（追问）？
     stored_pending_hitl = metadata.get(PENDING_HITL_KEY)
-    pending_hitl = _current_pending_hitl(stored_pending_hitl)
+    pending_hitl = _current_pending_hitl(stored_pending_hitl)  #校验合法
     invalid_pending_hitl = stored_pending_hitl is not None and pending_hitl is None
     is_hitl_resume = isinstance(pending_hitl, dict)
     resume_state = _pending_resume_state(pending_hitl)
@@ -475,14 +479,14 @@ async def chat_with_agent_stream(
         if is_hitl_resume
         else user_text
     )
-
+     # ④ 创建消息队列（用于接收 RAG 进度事件）
     output_queue = asyncio.Queue()
     ctx = ChatRequestContext.for_stream(
         user_id=user_id,
         session_id=session_id,
         output_queue=output_queue,
     )
-    ctx.reset_knowledge_tool_budget()
+    ctx.reset_knowledge_tool_budget()   # 重置工具调用预算
 
     try:
         messages.append(HumanMessage(content=user_text))
@@ -577,6 +581,7 @@ async def chat_with_agent_stream(
             return
 
         request_agent = create_agent_for_request(ctx)
+        # 构建上下文：长期笔记 + 最近6条消息 + 当前问题
         context_messages = _build_context_messages(messages[:-1], persistent_note, effective_user_text)
 
         session_title = None
@@ -586,18 +591,18 @@ async def chat_with_agent_stream(
 
         full_response = ""
         agent_error = None
-
+        # ===== 生产者（后台任务）=====
         async def _agent_worker():
             nonlocal full_response, agent_error
             try:
                 async for msg, _metadata in request_agent.astream(
                     {"messages": context_messages},
                     stream_mode="messages",
-                    config={"recursion_limit": 8},
+                    config={"recursion_limit": 8}, #不是"工具调用次数"，是"节点执行次数 在 ReAct Agent 中，每调用一次工具，实际消耗 3 次节点执行：
                 ):
-                    if not isinstance(msg, AIMessageChunk):
+                    if not isinstance(msg, AIMessageChunk):  # 过滤：只要 AIMessageChunk（LLM输出的文本碎片）
                         continue
-                    if getattr(msg, "tool_call_chunks", None):
+                    if getattr(msg, "tool_call_chunks", None):  # 过滤：跳过工具调用的chunk（不是给用户看的文字）
                         continue
 
                     content = ""
@@ -615,15 +620,15 @@ async def chat_with_agent_stream(
                         rag_trace = normalize_rag_trace(
                             stored_trace.get("rag_trace") if stored_trace else None
                         )
-                        if _is_hitl_trace(rag_trace):
-                            continue
+                        if _is_hitl_trace(rag_trace):   # ★ 关键：检查当前RAG trace是否是HITL（追问）
+                            continue # HITL时不往队列放content！
                         full_response += content
                         await output_queue.put({"type": "content", "content": content})
             except Exception as e:
                 agent_error = str(e)
                 await output_queue.put({"type": "error", "content": str(e)})
             finally:
-                await output_queue.put(None)
+                await output_queue.put(None)   # 无论正常结束还是异常，都放一个 None（毒丸）
 
         agent_task = asyncio.create_task(_agent_worker())
 

@@ -98,8 +98,8 @@ class EvidenceGrade(BaseModel):
     )
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     missing_slots: List[str] = Field(default_factory=list)
-    hitl_prompt: str = ""
-    hitl_options: List[str] = Field(default_factory=list)
+    hitl_prompt: str = ""         #hitl_prompt="我找到了多个可能相关的方向，你想问的是哪一个？",
+    hitl_options: List[str] = Field(default_factory=list) #["租赁合同违约条款", "买卖合同违约条款", "劳动合同违约条款"],
     reason: str = ""
 
 
@@ -119,33 +119,33 @@ class ComplexityResult(BaseModel):
 
 class RAGState(TypedDict):
     question: str
-    query: str
-    context: str
-    docs: List[dict]
-    route: Optional[str]
-    retrieval_status: Optional[str]
-    evidence_relevance: Optional[str]
-    evidence_answerability: Optional[str]
-    evidence_ambiguity: Optional[str]
-    evidence_confidence: Optional[float]
-    missing_slots: Optional[List[str]]
-    hitl_prompt: Optional[str]
-    hitl_options: Optional[List[str]]
-    rewrite_count: int
-    rewrite_method: Optional[str]
-    rewritten_query: Optional[str]
-    step_back_question: Optional[str]
-    hyde_document: Optional[str]
-    rag_trace: Optional[dict]
+    query: str  #实际用于检索的 query，后续节点可能改写它
+    context: str  # 检索结果的上下文
+    docs: List[dict]  # 检索结果的文档列表
+    route: Optional[str]  # 下一步路由
+    retrieval_status: Optional[str]     # 检索状态
+    evidence_relevance: Optional[str]   # 证据相关性
+    evidence_answerability: Optional[str]  # 证据可回答性
+    evidence_ambiguity: Optional[str]  # 证据歧义性
+    evidence_confidence: Optional[float]  # 证据置信度
+    missing_slots: Optional[List[str]]  # 缺失的槽位
+    hitl_prompt: Optional[str]  # 人机交互提示
+    hitl_options: Optional[List[str]]  # 人机交互选项
+    rewrite_count: int  # 重写次数
+    rewrite_method: Optional[str]  # 重写方法
+    rewritten_query: Optional[str]  # 重写后的查询
+    step_back_question: Optional[str]  # 回溯问题
+    hyde_document: Optional[str]  # hyde文档
+    rag_trace: Optional[dict]  # rag追踪信息
     # 复杂度路由新增字段
-    complexity: Optional[str]
-    complexity_reason: Optional[str]
-    sub_questions: Optional[List[str]]
-    is_sub_agent: bool
-    sub_results: Annotated[List[dict], operator.add]
-    request_context: ChatRequestContext
-    rag_step_group: Optional[str]
-    rag_step_group_label: Optional[str]
+    complexity: Optional[str]  # 问题复杂度
+    complexity_reason: Optional[str]  # 问题复杂度理由
+    sub_questions: Optional[List[str]]  # 子问题            
+    is_sub_agent: bool  # 是否是子代理
+    sub_results: Annotated[List[dict], operator.add]  # 子结果      
+    request_context: ChatRequestContext  # 请求上下文
+    rag_step_group: Optional[str]  # rag步骤组
+    rag_step_group_label: Optional[str]  # rag步骤组标签    
 
 
 def _format_docs(docs: List[dict]) -> str:
@@ -232,7 +232,7 @@ def _initial_state(
 ) -> dict:
     return {
         "question": question,
-        "query": question,
+        "query": question, 
         "context": "",
         "docs": [],
         "route": None,
@@ -267,7 +267,7 @@ def retrieve_initial(state: RAGState) -> RAGState:
     retrieved = retrieve_documents(query, top_k=RETRIEVAL_TOP_K)
     results = retrieved.get("docs", [])
     retrieve_meta = retrieved.get("meta", {})
-    context = _format_docs(results)
+    context = _format_docs(results)  #检索后拼接的上下文文本（给 LLM 生成回答用）
     _emit(
         state,
         "🧱",
@@ -424,7 +424,7 @@ def grade_documents_node(state: RAGState) -> RAGState:
         if not grader:
             raise RuntimeError("GRADE_MODEL is required for evidence grading")
         question = state["question"]
-        context = state.get("context", "")
+        context = state.get("context", "")  ##这个是检索出来的文档
         prompt = EVIDENCE_GRADE_PROMPT.format(question=question, context=context)
         grade = grader.with_structured_output(EvidenceGrade).invoke(
             [{"role": "user", "content": prompt}]
@@ -696,7 +696,7 @@ def classify_complexity(state: RAGState) -> RAGState:
     result = model.with_structured_output(ComplexityResult).invoke(
         [{"role": "user", "content": prompt}]
     )
-    complexity = (result.complexity or "simple").strip().lower()
+    complexity = (result.complexity or "simple").strip().lower() #去除字符串首尾的空白字符
     reason = (result.reason or "").strip()
     sub_questions = [
         item.strip()
@@ -745,10 +745,10 @@ def _fanout_sub_questions(state: RAGState):
     ctx = state["request_context"]
     return [
         Send(
-            "rag_sub_agent",
-            _initial_state(
-                sq,
-                ctx,
+            "rag_sub_agent",    #← 目标节点名
+            _initial_state( # 为该子问题构造一份独立的初始 state
+                sq,   #   子问题文本
+                ctx,    #   请求上下文
                 is_sub_agent=True,
                 rag_step_group=f"子问题 {i}",
                 rag_step_group_label=sq,

@@ -58,7 +58,8 @@ class DocumentLoader:
         level_2_overlap = max(200, chunk_overlap * 2)
         level_3_size = max(600, chunk_size)
         level_3_overlap = max(100, chunk_overlap)
-
+        #RecursiveCharacterTextSplitter(...) 就是 new 了一个"切割器对象"，里面存着你的切割规则，
+        # 之后随时调用它的方法去切文本。self._splitter_level_1 的类型就是这个类的实例。
         self._splitter_level_1 = RecursiveCharacterTextSplitter(
             chunk_size=level_1_size,
             chunk_overlap=level_1_overlap,
@@ -193,7 +194,7 @@ class DocumentLoader:
         return documents
 
     def load_document(self, file_path: str, filename: str) -> list[dict]:
-        file_lower = filename.lower()
+        file_lower = filename.lower() #是把字符串 filename 转换成全部小写。
 
         if file_lower.endswith(".pdf"):
             doc_type = "PDF"

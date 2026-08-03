@@ -143,12 +143,12 @@ async def upload_document_async(
         raise HTTPException(status_code=400, detail="仅支持 PDF、Word 和 Excel 文档")
 
     ensure_upload_dir()
-    job = upload_job_manager.create_job(filename)
+    job = upload_job_manager.create_job(filename) #创建一个任务，生成唯一 job_id，
     file_path = UPLOAD_DIR / filename
 
     try:
         upload_job_manager.update_step(job["job_id"], "upload", 1, "running", "正在保存文件到服务器")
-        await save_upload_file(file, file_path)
+        await save_upload_file(file, file_path) # 把文件写入磁盘
         upload_job_manager.complete_step(job["job_id"], "upload", "文件已上传，等待后台处理")
     except Exception as e:
         upload_job_manager.fail_job(job["job_id"], "upload", f"文件保存失败: {e}")

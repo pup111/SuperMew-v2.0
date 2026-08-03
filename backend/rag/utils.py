@@ -97,7 +97,7 @@ _parent_chunk_store = ParentChunkStore()
 
 _rewrite_model = None
 
-
+#根据环境变量决定"粗召回多少条"，优先用显式配置，否则用 top_k × 3 倍率兜底，同时输出诊断信息。
 def resolve_candidate_k(top_k: int) -> Tuple[int, Dict[str, Any]]:
     """解析 Milvus 候选池大小；RETRIEVAL_CANDIDATE_K 优先，否则 top_k × multiplier。"""
     if _RETRIEVAL_CANDIDATE_K_RAW:

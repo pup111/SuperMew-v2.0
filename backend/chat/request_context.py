@@ -22,11 +22,11 @@ class ChatRequestContext:
     loop: Optional[asyncio.AbstractEventLoop] = None
 
     _lock: threading.RLock = field(default_factory=threading.RLock)
-    _active: bool = True
+    _active: bool = True  #生命周期开关 / 熔断标志。
     _rag_trace: Optional[dict] = None
     _knowledge_tool_slots_used: int = 0
-    _started_at: float = field(default_factory=time.monotonic)
-    _last_step_at: Optional[float] = None
+    _started_at: float = field(default_factory=time.monotonic) #记录整个请求的起始时间戳，用于计算"总耗时"。
+    _last_step_at: Optional[float] = None #记录上一个 RAG 步骤的时间戳，用于计算"阶段耗时"。
 
     @classmethod
     def for_stream(
@@ -66,6 +66,7 @@ class ChatRequestContext:
                 return
             if self.output_queue is None or self.loop is None:
                 return
+            #计算耗时   
             now = time.monotonic()
             last_step_at = self._last_step_at or self._started_at
             elapsed_ms = max(int((now - self._started_at) * 1000), 0)
@@ -87,10 +88,10 @@ class ChatRequestContext:
             step["group_label"] = group_label
 
         try:
-            if not loop.is_closed():
-                loop.call_soon_threadsafe(
-                    queue.put_nowait,
-                    {"type": "rag_step", "step": step},
+            if not loop.is_closed(): # 检查事件循环是否还活着（请求结束后 loop 可能关了）
+                loop.call_soon_threadsafe(  # ← 核心！跨线程安全地往事件循环里塞一个任务
+                    queue.put_nowait,     # 要执行的操作：往队列里塞一条消息
+                    {"type": "rag_step", "step": step}, # 消息内容
                 )
         except Exception:
             logger.exception("Failed to emit RAG step")
